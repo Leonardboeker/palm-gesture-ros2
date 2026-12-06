@@ -26,7 +26,8 @@ Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 | <img src="docs/demo_hand.gif" alt="Webcam detects open palm and fist" width="320"> | <img src="docs/demo_ur10.gif" alt="UR10e in RViz swings over a pillar and waves" width="480"> |
 | MediaPipe landmarks → finger rule → `OPEN` / `CLOSED` | MoveIt 2 (OMPL) plans around the green pillar; mock hardware in RViz, 1.5× speed |
 
-| **Fingers → UR10e axis, live (MoveIt Servo)** | |
+| Fingers → UR10e axis, live (MoveIt Servo) | |
+|:---:|:---|
 | <img src="docs/demo_teleop.gif" alt="Two fingers move the UR10e along X, one finger resets, three fingers move it along Y" width="480"> | 1 finger = reset · 2 / 3 / 4 fingers = X / Y / Z · hand up/down from the yellow anchor line sets the speed; 1.5× speed |
 
 Real screen recordings from my laptop, face pixelated. The robot is simulated; it has not run on the real UR10e yet.
