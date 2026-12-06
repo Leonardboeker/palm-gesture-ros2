@@ -1,0 +1,72 @@
+# How we prompted
+
+Task point 4: *show how we are prompting.* This file records the real prompts used to make this repo, in order, with what
+the AI did and what was decided or changed by a human. Nothing here is rewritten to look better.
+
+Setup: Claude Code (Anthropic, model Claude Opus 5.5) in the Claude desktop app, on Windows 11 with WSL2 Ubuntu 24.04 and
+ROS 2 Jazzy. I work with one coordinating AI session for my thesis ("MRAC THESIS") and topic sessions for single tasks.
+This task got its own session.
+
+## 1. Spoken instruction to the coordinating session (06.12.2026)
+
+I gave the coordinating session a photo of the task sheet and said (spoken, German, transcribed):
+
+> "Ja, wir müssen das jetzt machen. [...] Dann machen wir in der Sub-Session alles so weit wie es geht. Bis wir irgendwas
+> haben, was wir zeigen können, [...] dass wir ein GitHub-Repository dazu aufgelegt haben, einen Public One mit einer
+> README, dass wir dann Prototyp schicken können oder auch hochladen können, dass wir mal diesen ganzen Prozess einmal
+> durcharbeiten."
+
+(English: "Yes, we have to do this now. Then in the sub-session we do everything as far as possible, until we have something
+we can show: a public GitHub repository with a README, so that we can send or upload a prototype, and work through the whole
+process once.")
+
+## 2. Brief from the coordinating session to this session
+
+The coordinating session wrote a brief file (not in this repo, it lives in my private thesis folder). Its content, shortened:
+
+- The task as written on the sheet (5 points).
+- Checked facts: WSL2 Ubuntu 24.04 with ROS 2 **Jazzy** is installed (Humble needs 22.04); the webcam is not visible in WSL
+  by default; mediapipe is not installed.
+- How to work: teach while building; package 1 `palm_detector` (webcam → MediaPipe Hands → `std_msgs/Int32` on
+  `/palm_state`, 0 none / 1 open / 2 closed), package 2 `palm_listener`, one launch file; a `PROMPTS.md` with real prompts;
+  a `SENSING.md` from my thesis files, assumptions marked.
+- Rules: no installs without my OK; repo is built locally first, I see the file list, push only after my explicit OK; no
+  partner data, no secrets; never open windows on my desktop.
+
+And the start prompt of this session:
+
+> Start by asking Leo in one message: the deadline and where to submit, and OK for the needed installs (list them: e.g.
+> mediapipe in WSL, usbipd-win for the webcam). Then build package 1 (palm open/closed → topic) and package 2 (listener) in
+> WSL ROS 2 Jazzy, teaching Leo each step. Prepare the GitHub repo locally with README, PROMPTS.md and SENSING.md; make it
+> public and push only after Leo's explicit OK.
+
+## 3. Questions the AI asked me, and my answers
+
+The AI first checked the machine itself (WSL distro, ROS version, OpenCV, cv_bridge, colcon, usbipd, `/dev/video*`), then
+asked one multiple-choice question:
+
+| Question | Options offered | My answer |
+|---|---|---|
+| Which installs/downloads may I do? | mediapipe in WSL (pip) · download the MediaPipe hand model file · pass the laptop camera into WSL with usbipd · or a fallback: stream the webcam from Windows as MJPEG | **only mediapipe** |
+| Deadline and where to submit? | Mon 07.12. link by mail/Slack · Mon 07.12. IAAC upload · don't know yet | **Mon 07.12., link by mail/Slack** |
+
+## 4. What the AI did with that, and the decisions it made
+
+- Chose `mediapipe==0.10.21` (the last version that still ships the `mp.solutions.hands` API with the hand model inside the
+  package), so no separate model download was needed. Pinned `numpy<2` so ROS's `cv_bridge` keeps working.
+- Wrote the open/closed rule as a small pure function (`classify`) with four unit tests on synthetic hands, so it can be
+  checked without a camera.
+- Found a real problem while testing: in this WSL setup, two ROS 2 processes started with `ros2 run` did not find each
+  other. It narrowed it down step by step (talker/listener demo, discovery range, transports, CycloneDDS) to one cause:
+  discovery only worked while the `ros2 daemon` was running. Workaround documented in the README.
+- Tested both packages without a camera: a fake publisher script → listener, and the launch file with the detector on a
+  black test video (publishes 0 = no hand).
+
+## 5. What a human did or changed by hand
+
+- Me: the task photo, the spoken go, the two answers above, the review of the file list and the OK to publish.
+- Me: chose the camera route "stream from Windows" over usbipd (keeps the camera usable in Windows). The AI wrote
+  `scripts/webcam_mjpeg_server.py` and checked that frames arrive in WSL.
+- Me: ran the launch file myself with the preview window, tested open palm and fist, recorded the screen. It worked with
+  the first thresholds; no code was changed by hand.
+- Me: a first try failed because I typed `ros2` in PowerShell instead of inside WSL; the README now says to enter WSL first.
