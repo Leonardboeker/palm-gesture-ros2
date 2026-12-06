@@ -4,6 +4,7 @@ Webcam -> MediaPipe Hands -> /palm_state (std_msgs/Int32) and /palm_point.
 /palm_state: 0 = no hand, 1 = palm open, 2 = palm closed (fist), 3 = in between.
 /palm_point (geometry_msgs/PointStamped, only while a hand is seen): palm centre
 x, y in image coordinates 0..1, z = palm size (bigger = closer to the camera).
+/palm_fingers (std_msgs/Int32): extended fingers 0..4 (thumb not counted), -1 = no hand.
 """
 import math
 
@@ -16,6 +17,8 @@ from std_msgs.msg import Int32
 
 NO_HAND, OPEN, CLOSED, UNSURE = 0, 1, 2, 3
 LABELS = {NO_HAND: 'no hand', OPEN: 'OPEN', CLOSED: 'CLOSED', UNSURE: 'unsure'}
+# What palm_teleop does with a finger count; shown in the camera window.
+TELEOP_MODES = {0: 'hold', 1: 'reset', 2: 'move X', 3: 'move Y', 4: 'move Z'}
 
 # MediaPipe hand landmark ids: (tip, pip) for index, middle, ring, pinky.
 WRIST = 0
@@ -95,9 +98,12 @@ class PalmDetector(Node):
 
         self.pub = self.create_publisher(Int32, 'palm_state', 10)
         self.pub_point = self.create_publisher(PointStamped, 'palm_point', 10)
+        self.pub_fingers = self.create_publisher(Int32, 'palm_fingers', 10)
+        self.overlay_fingers, self.anchor_y = None, None
         self.last = None
         self.timer = self.create_timer(1 / 30, self.tick)
-        self.get_logger().info(f'reading {source!r}, publishing /palm_state, /palm_point')
+        self.get_logger().info(
+            f'reading {source!r}, publishing /palm_state, /palm_point, /palm_fingers')
 
     def tick(self):
         ok, frame = self.cap.read()
@@ -113,6 +119,8 @@ class PalmDetector(Node):
         state = classify(points)
 
         self.pub.publish(Int32(data=state))
+        fingers = -1 if points is None else count_extended(points)
+        self.pub_fingers.publish(Int32(data=fingers))
         if points is not None:
             msg = PointStamped()
             msg.header.stamp = self.get_clock().now().to_msg()
@@ -124,10 +132,27 @@ class PalmDetector(Node):
             self.last = state
 
         if self.show:
-            cv2.putText(frame, LABELS[state], (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+            self.draw(frame, state, fingers, points)
             cv2.imshow('palm_detector', frame)
             cv2.waitKey(1)
+
+    def draw(self, frame, state, fingers, points):
+        """Label, finger count, teleop mode and (roughly) the teleop anchor."""
+        h, w = frame.shape[:2]
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        cv2.putText(frame, LABELS[state], (20, 40), font, 1.2, (0, 255, 0), 2)
+        if fingers < 0:
+            self.overlay_fingers = None
+            return
+        x, y, _ = palm_point(points)
+        if fingers != self.overlay_fingers:  # palm_teleop also anchors here
+            self.overlay_fingers, self.anchor_y = fingers, y
+        mode = TELEOP_MODES.get(fingers, '')
+        cv2.putText(frame, f'{fingers} fingers: {mode}', (20, 80), font, 0.9,
+                    (0, 255, 255), 2)
+        ay = int(self.anchor_y * h)
+        cv2.line(frame, (0, ay), (w, ay), (0, 255, 255), 1)
+        cv2.circle(frame, (int(x * w), int(y * h)), 8, (0, 255, 255), -1)
 
     def destroy_node(self):
         self.cap.release()

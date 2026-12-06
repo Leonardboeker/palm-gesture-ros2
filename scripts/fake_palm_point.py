@@ -1,5 +1,5 @@
 """
-Fake hand for palm_teleop: publishes /palm_point + /palm_state in phases and
+Fake hand for palm_teleop: publishes /palm_point + /palm_fingers in phases and
 prints the tool position (tf base_link -> tool0) at the end of each phase.
 
     python3 fake_palm_point.py
@@ -11,27 +11,24 @@ import rclpy
 from std_msgs.msg import Int32
 from tf2_ros import Buffer, TransformListener
 
-OPEN, CLOSED, NO_HAND = 1, 2, 0
 SIZE = 0.2
-PHASES = [  # (name, seconds, state, (x, y, size) or None)
-    ('calibrate, centre', 1.5, OPEN, (0.5, 0.5, SIZE)),
-    ('hand right', 2.0, OPEN, (0.9, 0.5, SIZE)),
-    ('hand left', 2.0, OPEN, (0.1, 0.5, SIZE)),
-    ('hand up', 2.0, OPEN, (0.5, 0.1, SIZE)),
-    ('hand down', 2.0, OPEN, (0.5, 0.9, SIZE)),
-    ('hand closer', 2.0, OPEN, (0.5, 0.5, SIZE * 1.8)),
-    ('fist far right', 2.0, CLOSED, (0.9, 0.5, SIZE)),
-    ('no hand', 1.0, NO_HAND, None),
-    ('recalibrate, centre', 1.0, OPEN, (0.5, 0.5, SIZE)),
-    ('closer, to pillar x', 5.0, OPEN, (0.5, 0.5, SIZE * 2)),
-    ('right, into pillar', 8.0, OPEN, (1.0, 0.5, SIZE)),
+PHASES = [  # (name, seconds, fingers, (x, y, size) or None)
+    ('2 fingers, hand still', 2.0, 2, (0.3, 0.7, SIZE)),
+    ('2 fingers, hand up', 2.0, 2, (0.3, 0.45, SIZE)),
+    ('3 fingers, still', 1.5, 3, (0.3, 0.45, SIZE)),
+    ('3 fingers, hand down', 2.0, 3, (0.3, 0.7, SIZE)),
+    ('4 fingers, still', 1.5, 4, (0.3, 0.7, SIZE)),
+    ('4 fingers, hand up', 2.0, 4, (0.3, 0.45, SIZE)),
+    ('fist, hand far up', 2.0, 0, (0.3, 0.1, SIZE)),
+    ('no hand', 1.0, -1, None),
+    ('1 finger: reset', 8.0, 1, (0.5, 0.5, SIZE)),
 ]
 
 
 def main():
     rclpy.init()
     node = rclpy.create_node('fake_palm_point')
-    pub_s = node.create_publisher(Int32, 'palm_state', 10)
+    pub_s = node.create_publisher(Int32, 'palm_fingers', 10)
     pub_p = node.create_publisher(PointStamped, 'palm_point', 10)
     tf = Buffer()
     TransformListener(tf, node)
@@ -53,7 +50,7 @@ def main():
                 pub_p.publish(m)
             rclpy.spin_once(node, timeout_sec=1 / 30)
 
-    spin_for(1.0, NO_HAND, None)
+    spin_for(1.0, -1, None)
     before = tool()
     print(f'{"start":22s} tool x={before[0]:+.3f} y={before[1]:+.3f} z={before[2]:+.3f}')
     for name, seconds, state, point in PHASES:

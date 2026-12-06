@@ -1,36 +1,58 @@
 """
-Palm point + palm state -> tool velocity (pure, no ROS).
+Finger count -> teleop mode, and hand motion -> tool velocity (pure, no ROS).
 
-The image centre is "stand still". Moving the hand away from it moves the
-tool in that direction, faster the farther the hand is. A dead zone around
-the centre keeps the robot still while the hand shakes a little.
+Mode table (thumb not counted, so the open hand is 4):
+    no hand / fist  -> hold
+    1 finger        -> reset (back to the start pose)
+    2 / 3 / 4       -> move along base X / Y / Z
+The hand's height when an axis mode starts is its anchor. Hand above the
+anchor = plus, below = minus; staying at the anchor = standing still.
 """
-OPEN = 1
+HOLD, RESET = 'hold', 'reset'
+MODES = {-1: HOLD, 0: HOLD, 1: RESET, 2: 'x', 3: 'y', 4: 'z'}
+AXES = ('x', 'y', 'z')
 
 
-def axis(error, dead_zone, max_speed):
-    """Map an offset in -0.5..0.5 to a speed in -max_speed..max_speed."""
-    size = abs(error)
-    if size <= dead_zone:
-        return 0.0
-    scaled = min(1.0, (size - dead_zone) / (0.5 - dead_zone))
-    return max_speed * scaled * (1.0 if error > 0 else -1.0)
+def mode_from_fingers(fingers):
+    """Map /palm_fingers to a mode; anything unknown holds."""
+    return MODES.get(fingers, HOLD)
 
 
-def palm_to_velocity(point, state, size_ref, dead_zone=0.1, max_speed=0.15):
+class ModeFilter:
+    """A mode counts only after `stable` equal readings in a row."""
+
+    def __init__(self, stable=4):
+        self.stable = stable
+        self.candidate, self.count = HOLD, 0
+        self.mode = HOLD
+
+    def update(self, mode):
+        """Feed one reading; return the stable mode."""
+        if mode == self.candidate:
+            self.count += 1
+        else:
+            self.candidate, self.count = mode, 1
+        if self.count >= self.stable:
+            self.mode = mode
+        return self.mode
+
+
+def axis_velocity(mode, anchor_y, y, dead_zone=0.04, full=0.25,
+                  max_speed=0.1):
     """
-    Return (vx, vy, vz) in m/s in the robot base frame.
+    Return (vx, vy, vz) in m/s in the base frame; only the mode's axis moves.
 
-    point: (x, y, size) from /palm_point, image coords 0..1, or None.
-    state: /palm_state; anything but OPEN (fist, no hand, unsure) stops.
-    size_ref: palm size that means "no forward/back motion".
-    Image right -> base -y, image up -> base +z, hand closer -> base +x.
+    anchor_y, y: image heights 0..1 (0 = top). Up from the anchor = plus.
+    `full` is the hand travel (in image heights) that gives max_speed.
     """
-    if point is None or state != OPEN or size_ref <= 0:
+    if mode not in AXES or anchor_y is None or y is None:
         return 0.0, 0.0, 0.0
-    x, y, size = point
-    vy = -axis(x - 0.5, dead_zone, max_speed)
-    vz = -axis(y - 0.5, dead_zone, max_speed)       # image y grows downwards
-    # Size ratio around 1.0; 0.5 of ratio change counts as a full deflection.
-    vx = axis((size / size_ref - 1.0) / 2.0, dead_zone, max_speed)
-    return vx, vy, vz
+    d = anchor_y - y
+    if abs(d) <= dead_zone:
+        speed = 0.0
+    else:
+        speed = max_speed * min(1.0, (abs(d) - dead_zone) / (full - dead_zone))
+        speed = speed if d > 0 else -speed
+    v = [0.0, 0.0, 0.0]
+    v[AXES.index(mode)] = speed
+    return tuple(v)

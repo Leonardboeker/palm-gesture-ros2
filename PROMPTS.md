@@ -278,3 +278,79 @@ WSL, MJPEG lag making the control feel slow, the pillar stopping Servo too early
   commanded 1.2 m, and the Servo status topic said "Close to a collision, decelerating": the pillar stopped it,
   not a singularity.
 - All 25 colcon tests pass. Not yet done: the live run with my hand.
+
+### 3.6 Live test, and my second braindump
+
+I ran the three windows myself. Result in my words: the robot just moved away. This time I asked for the skill
+explicitly ("Benutze hier bitte den Skill Brain Dump"), and the AI started it with the Skill tool.
+
+My braindump (dictated, German, verbatim):
+
+> "der Roboter einfach nur wegbewegt. Deswegen müssen wir dieses System mal ein bisschen ausklügeln. Also wir brauchen
+> auf jeden Fall auch eine Funktion, die das Ganze resettet, irgendwie die zum Beispiel einen Finger oder sowas, und dann
+> vielleicht verschiedene Funktionen für 2 Finger, 3 Finger, 4 Finger. Weißt du, also vielleicht können wir, wenn wir 2
+> zeigen, eine Achse steuern, also global eine Achse, wenn wir 3 zeigen, eine andere und 4 auch, weißt du? Genau.
+> Benutze hier bitte den Skill Brain Dump."
+
+(English: "The robot just moved away. So we have to think this system through. We definitely need a reset function,
+for example one finger, and then different functions for 2, 3, 4 fingers: show 2 to steer one global axis, 3 another,
+and 4 as well. Please use the braindump skill here.")
+
+### 3.7 What the skill made of it
+
+Sorted: one task (make teleop deliberate); decisions already made (1 finger = reset, 2/3/4 fingers = one global axis
+each, same repo); the AI's guess why the robot ran off, marked as an assumption; three open questions.
+
+The prompt (verbatim):
+
+```text
+Context: Repo palm-gesture-ros2, ROS 2 Jazzy in WSL2. palm_teleop steers the UR10e tool through
+MoveIt Servo (TwistStamped, base_link, 50 Hz) from /palm_point + /palm_state. Live test by Leo:
+the robot just drifted away. Likely cause (assumption, to verify in the log first): velocity is
+taken from the offset to the image centre and from the palm size at start, so any hand that is
+not exactly centred makes the robot run off.
+
+Goal: make teleop deliberate, one axis at a time, chosen by finger count.
+- Fist = hold still. No hand = hold still.
+- 1 finger = reset: tool back to the start pose, all anchors cleared.
+- 2 fingers = move along base X, 3 = base Y, 4 = base Z. Only that axis moves.
+- Motion is relative to an anchor: where the hand is when the gesture starts is zero; moving the
+  hand away from the anchor sets the speed (dead zone, limit 0.1 m/s). Changing the gesture sets a
+  new anchor, so the robot never runs off on its own.
+- A gesture counts only after it is stable for a few frames (like the grip rule).
+
+Interface: palm_detector adds /palm_fingers (std_msgs/Int32, 0..4 extended fingers, -1 no hand).
+/palm_state and /palm_point stay unchanged, so parts 1-3 keep working.
+
+Done means:
+- Pure functions (finger count, mode from fingers, anchor -> velocity) with unit tests; all colcon
+  tests pass.
+- Headless: a fake hand script runs reset, X, Y, Z, fist; the log shows that only the chosen
+  axis moves, the tool stays put when the hand stays at its anchor, and reset returns to start.
+- Live: Leo steers each axis on purpose, screen recording.
+
+Rules: no installs, no push without Leo's OK. Do not break parts 1-3. Log verbatim in PROMPTS.md.
+
+Order of work: check the live log hypothesis against the code, write the mode table, build, test
+headless, then give the live commands. The camera overlay shows the active mode and the anchor.
+```
+
+The questions, and my answers:
+
+| Question | Options offered | My answer |
+|---|---|---|
+| With 2, 3 or 4 fingers an axis is chosen. Which hand motion drives it? | up/down for all (recommended) · natural per axis · left/right for all | **up/down for all** |
+| What does 1 finger (reset) do? | drive back to the start pose (recommended) · only stop and set new anchors | **drive back to the start pose** |
+| The open hand counts as 4 fingers (thumb ignored). Add the thumb? | no, 4 = open hand = Z (recommended) · yes, 5 = open hand = hold | **no, 4 = open hand = Z** |
+
+### 3.8 What happened while building the finger modes
+
+- First the AI checked its own guess against the code: `mapping.py` used the offset from the image centre
+  (`x - 0.5`, `y - 0.5`), so any hand more than 10 % off-centre drove the robot without end. Guess confirmed.
+- Built: `/palm_fingers` in the detector (and the mode plus anchor line in the camera window), new pure functions in
+  `mapping.py` (mode table, stability filter, anchor → velocity on one axis; 6 tests), the node rewritten with
+  reset (trajectory controller → MoveIt to the start pose → back to Servo's controller), a new fake-hand sequence.
+- Headless run worked on the first try: each finger count moved only its axis (about 10.5 cm in 2 s), the hand at its
+  anchor stood still, the fist held, one finger drove back to the exact start position. Small run-on of 7–12 mm when
+  switching gestures, from the 4-frame filter.
+- One lint error (a line too long), fixed. All colcon tests pass. Next: my live run.

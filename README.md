@@ -14,8 +14,8 @@
 
 Four small ROS 2 Python packages. A webcam node detects whether my palm is **open or closed** and publishes it as a
 number; a second node listens to it; a third makes a **UR10e wave back over a wall** when I close my hand, planned with
-MoveIt 2 around a collision object; a fourth lets me **steer the robot's tool live with my palm** through MoveIt Servo,
-and Servo slows it down before it hits the pillar.
+MoveIt 2 around a collision object; a fourth lets me **steer the robot's tool live with finger gestures** through MoveIt
+Servo (1 finger = reset, 2/3/4 = X/Y/Z), and Servo slows it down before it hits the pillar.
 
 Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 
@@ -72,7 +72,7 @@ flowchart LR
 | `palm_ur10/` | package 3: on a grip, the UR10e swings over a pillar, waves twice, returns (pymoveit2) |
 | `palm_ur10/launch/ur10_sim.launch.py` | UR10e with mock hardware + MoveIt 2 + RViz (or the real robot) |
 | `palm_ur10/launch/palm_ur10_demo.launch.py` | detector + listener + palm_ur10 |
-| `palm_teleop/` | package 4: palm position steers the tool live through MoveIt Servo; fist = hold |
+| `palm_teleop/` | package 4: finger count picks an axis (1 = reset), hand height steers it, through MoveIt Servo |
 | `palm_teleop/launch/palm_teleop_demo.launch.py` | detector + palm_teleop |
 | `scripts/fake_palm_point.py` | fake hand for palm_teleop; prints how far the tool moved per phase |
 | `scripts/webcam_mjpeg_server.py` | runs on Windows: webcam as MJPEG stream for WSL2 |
@@ -192,19 +192,25 @@ Needs the External Control URCap on the pendant pointing at the laptop, and inbo
 50001–50004. Before any real run: add the table and floor as collision objects, check the wave height (about 1.5 m above
 the base) and the ±75° swing against the real cell, keep the pendant speed slider low and a hand on the e-stop.
 
-## Live teleop: steer the UR10e with your palm (simulation)
+## Live teleop: steer the UR10e with your fingers (simulation)
 
-Open palm = the tool follows the hand; fist or no hand = it holds still.
+One axis at a time, chosen by how many fingers you show (thumb not counted, so the open hand is 4):
 
-| Hand in the camera image | Tool (robot base frame) |
+| Gesture | Robot |
 |---|---|
-| right / left of the centre | −y / +y |
-| above / below the centre | +z / −z |
-| closer / farther than at the start (palm looks bigger / smaller) | +x / −x |
+| fist, or no hand | holds still |
+| 1 finger | reset: drives back to the start pose |
+| 2 fingers | moves along base **X** |
+| 3 fingers | moves along base **Y** |
+| 4 fingers (open hand) | moves along base **Z** |
 
-Around the image centre is a dead zone (10 % of the image), so a shaking hand does not move the robot. Speed grows with
-the distance from the centre, up to 0.15 m/s. When the hand leaves the image and comes back, its size at that moment
-becomes the new "no forward/back" reference.
+Where your hand is when a gesture starts is its **anchor**. Move the hand up from the anchor = plus, down = minus;
+the farther, the faster (up to 0.1 m/s). Keep the hand at the anchor and the robot stands still. A new gesture sets a
+new anchor, so the robot never runs off on its own. A gesture counts after 4 equal frames. The camera window shows
+the finger count, the mode and the anchor line.
+
+The first version steered with the hand's offset from the image centre: any hand that was not exactly centred made the
+robot drive away. That is why it now works with anchors.
 
 Run, three windows (no extra install: `moveit_servo` comes with MoveIt):
 
@@ -221,11 +227,14 @@ How it works:
 
 - `palm_detector` also publishes `/palm_point`: the mean of wrist and the four knuckles (they don't move when the
   fingers curl, so the point does not jump between palm and fist); z = wrist to middle knuckle as a stand-in for distance.
-- `mapping.py`: pure function palm point + state → velocity (dead zone, speed limit, stop on fist / no hand; 6 tests).
+- `palm_detector` also publishes `/palm_fingers` (0–4 extended fingers, −1 = no hand).
+- `mapping.py`: pure functions: finger count → mode, a stability filter, anchor + hand height → velocity on one axis
+  (dead zone, speed limit; 6 tests).
 - `palm_teleop_node.py`: on start it moves to the wave's HOME pose with MoveIt (the mock robot starts with a straight
   arm, a singularity where Servo will not move), switches from `scaled_joint_trajectory_controller` to
   `forward_position_controller` (the controller Servo writes to), sets Servo to TWIST mode, adds the pillar, then
-  publishes `TwistStamped` in `base_link` at 50 Hz. After that the wave package cannot run until the sim is restarted.
+  publishes `TwistStamped` in `base_link` at 50 Hz. Reset switches back to the trajectory controller, drives to the
+start pose and switches again. While teleop runs, the wave package cannot run.
 
 ## Camera in WSL2
 
@@ -309,6 +318,17 @@ fist far right         moved dx=+0.002          (fist: stops)
 closer, to pillar x    tool x=+0.550 y=+0.717
 right, into pillar     tool x=+0.554 y=+0.265   (8 s of full speed would be 1.2 m; stopped before the pillar)
 /servo_node/status:    "Close to a collision, decelerating" (749 messages)
+```
+
+That first version drifted live (see above). **Finger-mode version, same day, headless:**
+
+```
+2 fingers, hand still  moved dx=+0.000 dy=+0.000 dz=+0.000   (hand at anchor: stands still)
+2 fingers, hand up     moved dx=+0.107                       (only X)
+3 fingers, hand down   moved dy=-0.105                       (only Y, minus)
+4 fingers, hand up     moved dz=+0.107                       (only Z)
+fist, hand far up      moved dz=+0.010                       (holds; run-on from the switch)
+1 finger: reset        tool back at x=+0.017 y=+0.713 z=+0.677 = start
 ```
 
 ## License
