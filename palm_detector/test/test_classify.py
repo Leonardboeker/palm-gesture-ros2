@@ -1,5 +1,5 @@
 """Self-check of the open/closed rule with synthetic landmarks (no camera)."""
-from palm_detector.palm_detector_node import classify, CLOSED, NO_HAND, OPEN
+from palm_detector.palm_detector_node import classify, CLOSED, NO_HAND, OPEN, palm_point
 
 
 def hand(extended):
@@ -31,3 +31,15 @@ def test_rotated_open_hand_is_still_open():
 
 def test_no_hand():
     assert classify(None) == NO_HAND
+
+
+def test_palm_point_same_for_open_and_fist():
+    """Curling the fingers must not move the palm point."""
+    hand_open, fist = hand([1, 1, 1, 1]), hand([0, 0, 0, 0])
+    for pts in (hand_open, fist):
+        for k in (5, 9, 13, 17):
+            pts[k] = (-0.15 + 0.1 * [5, 9, 13, 17].index(k), -0.3)
+    assert palm_point(hand_open) == palm_point(fist)
+    x, y, size = palm_point(hand_open)
+    assert abs(x) < 1e-9 and abs(y - (-0.24)) < 1e-9
+    assert abs(size - 0.3041) < 1e-3

@@ -1,11 +1,14 @@
 """
-Webcam -> MediaPipe Hands -> /palm_state (std_msgs/Int32).
+Webcam -> MediaPipe Hands -> /palm_state (std_msgs/Int32) and /palm_point.
 
-Values: 0 = no hand, 1 = palm open, 2 = palm closed (fist), 3 = in between.
+/palm_state: 0 = no hand, 1 = palm open, 2 = palm closed (fist), 3 = in between.
+/palm_point (geometry_msgs/PointStamped, only while a hand is seen): palm centre
+x, y in image coordinates 0..1, z = palm size (bigger = closer to the camera).
 """
 import math
 
 import cv2
+from geometry_msgs.msg import PointStamped
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -17,6 +20,8 @@ LABELS = {NO_HAND: 'no hand', OPEN: 'OPEN', CLOSED: 'CLOSED', UNSURE: 'unsure'}
 # MediaPipe hand landmark ids: (tip, pip) for index, middle, ring, pinky.
 WRIST = 0
 FINGERS = [(8, 6), (12, 10), (16, 14), (20, 18)]
+KNUCKLES = [5, 9, 13, 17]  # MCP joints of index, middle, ring, pinky
+MIDDLE_KNUCKLE = 9
 
 
 def count_extended(points):
@@ -49,6 +54,20 @@ def classify(points):
     return UNSURE
 
 
+def palm_point(points):
+    """
+    Return (x, y, size) of the palm from 21 (x, y) landmarks.
+
+    Centre = mean of wrist and the four knuckles, which stay put when the
+    fingers curl, so the point does not jump between open palm and fist.
+    Size = wrist to middle knuckle: grows as the hand comes closer.
+    """
+    ids = [WRIST] + KNUCKLES
+    x = sum(points[i][0] for i in ids) / len(ids)
+    y = sum(points[i][1] for i in ids) / len(ids)
+    return x, y, math.dist(points[WRIST], points[MIDDLE_KNUCKLE])
+
+
 def open_source(source):
     """'0' -> camera index 0; anything else -> file path or stream URL."""
     return cv2.VideoCapture(int(source) if source.isdigit() else source)
@@ -75,9 +94,10 @@ class PalmDetector(Node):
             min_tracking_confidence=0.5)
 
         self.pub = self.create_publisher(Int32, 'palm_state', 10)
+        self.pub_point = self.create_publisher(PointStamped, 'palm_point', 10)
         self.last = None
         self.timer = self.create_timer(1 / 30, self.tick)
-        self.get_logger().info(f'reading {source!r}, publishing /palm_state')
+        self.get_logger().info(f'reading {source!r}, publishing /palm_state, /palm_point')
 
     def tick(self):
         ok, frame = self.cap.read()
@@ -93,6 +113,12 @@ class PalmDetector(Node):
         state = classify(points)
 
         self.pub.publish(Int32(data=state))
+        if points is not None:
+            msg = PointStamped()
+            msg.header.stamp = self.get_clock().now().to_msg()
+            msg.header.frame_id = 'camera'
+            msg.point.x, msg.point.y, msg.point.z = palm_point(points)
+            self.pub_point.publish(msg)
         if state != self.last:
             self.get_logger().info(f'palm_state = {state} ({LABELS[state]})')
             self.last = state

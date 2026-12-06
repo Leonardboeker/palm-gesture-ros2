@@ -3,6 +3,7 @@ UR10e with mock hardware + MoveIt 2 + RViz (or the real robot).
 
 Simulation: ros2 launch palm_ur10 ur10_sim.launch.py
 Real robot: add the arguments use_mock_hardware:=false robot_ip:=192.168.56.101
+For palm_teleop add launch_servo:=true (starts MoveIt Servo).
 """
 import os
 
@@ -26,6 +27,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_mock_hardware', default_value='true'),
         DeclareLaunchArgument('robot_ip', default_value='0.0.0.0'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('launch_servo', default_value='false'),
         include('ur_robot_driver', 'ur_control.launch.py', {
             'ur_type': ur_type,
             'robot_ip': LaunchConfiguration('robot_ip'),
@@ -35,5 +37,6 @@ def generate_launch_description():
         include('ur_moveit_config', 'ur_moveit.launch.py', {
             'ur_type': ur_type,
             'launch_rviz': LaunchConfiguration('rviz'),
+            'launch_servo': LaunchConfiguration('launch_servo'),
         }),
     ])

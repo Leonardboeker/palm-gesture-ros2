@@ -12,9 +12,10 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
-Three small ROS 2 Python packages. A webcam node detects whether my palm is **open or closed** and publishes it as a
+Four small ROS 2 Python packages. A webcam node detects whether my palm is **open or closed** and publishes it as a
 number; a second node listens to it; a third makes a **UR10e wave back over a wall** when I close my hand, planned with
-MoveIt 2 around a collision object.
+MoveIt 2 around a collision object; a fourth lets me **steer the robot's tool live with my palm** through MoveIt Servo,
+and Servo slows it down before it hits the pillar.
 
 Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 
@@ -46,6 +47,9 @@ flowchart LR
     det -- "/palm_state" --> ur["palm_ur10<br/>grip → wave sequence"]
     ur -- "pymoveit2" --> mg["MoveIt 2 move_group<br/>OMPL + collision box"]
     mg -- "FollowJointTrajectory" --> robot["UR10e<br/>mock hardware / real robot"]
+    det -- "/palm_point<br/>PointStamped" --> tel["palm_teleop<br/>palm position → velocity"]
+    tel -- "TwistStamped 50 Hz" --> servo["MoveIt Servo<br/>collision check"]
+    servo -- "forward_position_controller" --> robot
 ```
 
 ## The task, point by point
@@ -68,6 +72,9 @@ flowchart LR
 | `palm_ur10/` | package 3: on a grip, the UR10e swings over a pillar, waves twice, returns (pymoveit2) |
 | `palm_ur10/launch/ur10_sim.launch.py` | UR10e with mock hardware + MoveIt 2 + RViz (or the real robot) |
 | `palm_ur10/launch/palm_ur10_demo.launch.py` | detector + listener + palm_ur10 |
+| `palm_teleop/` | package 4: palm position steers the tool live through MoveIt Servo; fist = hold |
+| `palm_teleop/launch/palm_teleop_demo.launch.py` | detector + palm_teleop |
+| `scripts/fake_palm_point.py` | fake hand for palm_teleop; prints how far the tool moved per phase |
 | `scripts/webcam_mjpeg_server.py` | runs on Windows: webcam as MJPEG stream for WSL2 |
 | `scripts/make_demo_clips.py` | cuts the screen recordings into the demo clips, pixelates the face (MediaPipe) |
 | `docs/` | banner and demo GIFs |
@@ -185,6 +192,41 @@ Needs the External Control URCap on the pendant pointing at the laptop, and inbo
 50001–50004. Before any real run: add the table and floor as collision objects, check the wave height (about 1.5 m above
 the base) and the ±75° swing against the real cell, keep the pendant speed slider low and a hand on the e-stop.
 
+## Live teleop: steer the UR10e with your palm (simulation)
+
+Open palm = the tool follows the hand; fist or no hand = it holds still.
+
+| Hand in the camera image | Tool (robot base frame) |
+|---|---|
+| right / left of the centre | −y / +y |
+| above / below the centre | +z / −z |
+| closer / farther than at the start (palm looks bigger / smaller) | +x / −x |
+
+Around the image centre is a dead zone (10 % of the image), so a shaking hand does not move the robot. Speed grows with
+the distance from the centre, up to 0.15 m/s. When the hand leaves the image and comes back, its size at that moment
+becomes the new "no forward/back" reference.
+
+Run, three windows (no extra install: `moveit_servo` comes with MoveIt):
+
+```bash
+# Windows PowerShell: the camera
+python scripts\webcam_mjpeg_server.py 0 8090
+# WSL 1: robot + MoveIt + Servo + RViz
+ros2 daemon start && ros2 launch palm_ur10 ur10_sim.launch.py launch_servo:=true
+# WSL 2: hand -> tool
+ros2 launch palm_teleop palm_teleop_demo.launch.py show_window:=true source:=http://127.0.0.1:8090/stream.mjpg
+```
+
+How it works:
+
+- `palm_detector` also publishes `/palm_point`: the mean of wrist and the four knuckles (they don't move when the
+  fingers curl, so the point does not jump between palm and fist); z = wrist to middle knuckle as a stand-in for distance.
+- `mapping.py`: pure function palm point + state → velocity (dead zone, speed limit, stop on fist / no hand; 6 tests).
+- `palm_teleop_node.py`: on start it moves to the wave's HOME pose with MoveIt (the mock robot starts with a straight
+  arm, a singularity where Servo will not move), switches from `scaled_joint_trajectory_controller` to
+  `forward_position_controller` (the controller Servo writes to), sets Servo to TWIST mode, adds the pillar, then
+  publishes `TwistStamped` in `base_link` at 50 Hz. After that the wave package cannot run until the sim is restarted.
+
 ## Camera in WSL2
 
 WSL2 does not see USB webcams by default. Two ways:
@@ -252,6 +294,22 @@ open palm and fist were recognised and the listener counted the grips (screen re
 
 Then live with my hand: the robot waved back over the pillar in RViz (screen recording by me).
 Not run on the real UR10e.
+
+**Teleop test, 06.12.2026 (simulation, mock hardware + Servo), without camera** (`scripts/fake_palm_point.py`, tool
+position from tf `base_link → tool0`):
+
+```
+start                  tool x=+0.017 y=+0.713 z=+0.678
+hand right             moved dy=-0.116          (2 s)
+hand left              moved dy=+0.124
+hand up                moved dz=+0.120
+hand down              moved dz=-0.121
+hand closer            moved dx=+0.115
+fist far right         moved dx=+0.002          (fist: stops)
+closer, to pillar x    tool x=+0.550 y=+0.717
+right, into pillar     tool x=+0.554 y=+0.265   (8 s of full speed would be 1.2 m; stopped before the pillar)
+/servo_node/status:    "Close to a collision, decelerating" (749 messages)
+```
 
 ## License
 

@@ -171,3 +171,110 @@ What happened:
   fake publisher (8/8 steps). The hand-calculated poses worked without tuning.
 - I ran it live in my own terminals (not inside the AI app), first typing the second launch command into the busy
   terminal by mistake, then in a new window. The robot waved back over the pillar; I recorded the screen.
+
+## Part 3: a harder task, run through the braindump skill (06.12.2026, live log)
+
+This part is logged while it happens. The chain is: my dictated braindump → the `braindump` skill turns it into a
+structured prompt → I answer one question → the AI executes. Every step is quoted verbatim.
+
+### 3.1 My braindump (dictated, German, verbatim)
+
+> "Also auch in dem gleichen Repo weitermachen. Ich möchte aber, dass das dann ganz klar definiert ist. Und dann würde
+> ich jetzt sagen, dass wir eine dritte Aufgabe zu dem Ganzen machen, wo wir das jetzt nochmal definieren mit dem
+> Braindump-Skill. Weißt du, also wir machen jetzt eine dritte, noch komplexere Aufgabe, die überlegen wir uns und dann
+> machen wir das mit dem Braindump-Skill und dann kannst du in der Prompt-MD genau diesen Ablauf der Sachen zeigen.
+> Dann kannst du es auch ehrlich wiedergeben, ja?"
+
+(English: "Keep going in the same repo, but clearly defined. Let's add a third, more complex task, define it with the
+braindump skill, and then PROMPTS.md shows exactly this flow, so it can be told honestly.")
+
+Before this, I had rewritten the `braindump` skill itself: step 0 decides whether a message is a short instruction
+(yes, no, quick feedback) that just joins the running context, or a real braindump that gets turned into a prompt with
+context, goal, "done means", interface, rules and order of work.
+
+### 3.2 What the skill made of it
+
+I did not type `/braindump`. The skill file had been rewritten minutes before in the same chat, and the AI applied its
+rules to my next message by itself. Step 0 classified the message as a braindump (long, dictated, one idea forming
+while I speak). The AI then sorted it as the skill says:
+
+- Tasks: define a third, harder task in this repo; build it through the skill; show the flow honestly in PROMPTS.md.
+- Decisions already made: same repo; clearly scoped; log live, nothing smoothed afterwards.
+- Open: which task exactly.
+
+Before writing the prompt the AI checked my machine on its own: `ros-jazzy-moveit-servo 2.12.4` is already installed,
+so the hardest option needs no install. It wrote this prompt (verbatim):
+
+```text
+Context: Repo palm-gesture-ros2 (ROS 2 Jazzy, WSL2 Ubuntu 24.04). Existing: palm_detector
+(/palm_state, Int32), palm_listener, palm_ur10 (UR10e mock hardware + MoveIt 2, pymoveit2,
+waves over a pillar on a grip). moveit_servo 2.12.4 is installed. Real robot not available.
+
+Goal: a third package, palm_teleop. The palm position in the camera image steers the UR10e
+tool live in Cartesian space via MoveIt Servo: hand left/right -> tool Y, up/down -> tool Z,
+hand size (distance to camera) -> tool X. Fist = hold still. No hand = stop.
+
+Interface: palm_detector additionally publishes geometry_msgs/PointStamped on /palm_point
+(x, y normalized 0..1 in the image, z = hand size). /palm_state stays unchanged, so parts 1
+and 2 keep working. palm_teleop publishes geometry_msgs/TwistStamped to Servo.
+
+Done means:
+- colcon build + colcon test pass for all packages; the mapping point -> twist is a pure
+  function with unit tests (dead zone in the centre, speed limit, stop on fist/no hand).
+- Headless test: a fake /palm_point script moves the simulated tool left, right, up, down,
+  and the logged tool pose follows; fist stops it within 0.2 s.
+- Live: I move my hand and the robot in RViz follows; screen recording.
+- Servo's collision checking stops the tool before it hits the pillar.
+
+Rules: no installs, pushes or new public files without my OK. Do not break parts 1 and 2.
+Log in PROMPTS.md, verbatim and live: this prompt, my answers, what the AI decided, what I did.
+
+Order of work: read the Servo docs and config of the installed version first, write a short
+plan with risks (Servo params for ur10e, frame names, rate), show it, then build, test
+headless, then give me the live commands.
+```
+
+### 3.3 The one question, and my answer
+
+| Question | Options offered | My answer |
+|---|---|---|
+| Which third task? | Live teleoperation with MoveIt Servo (recommended) · finger count 1–5 as a menu of robot actions · gesture pick-and-place with an attached object | **Live teleoperation** |
+
+### 3.4 The plan the AI wrote before building
+
+The AI read the installed configs first (`ur_moveit_config/config/ur_servo.yaml`, `ur_moveit.launch.py`,
+`ur_controllers.yaml`, the mock hardware xacro) and found:
+
+- `ur_moveit.launch.py` already has `launch_servo:=true`; Servo listens on `/servo_node/delta_twist_cmds` and writes
+  joint positions to `/forward_position_controller/commands`, not to the trajectory controller the wave uses.
+- Servo in this version starts in a command mode that has to be set to TWIST via `/servo_node/switch_command_type`.
+- The mock robot starts with the elbow at 0 rad, arm stretched: a singularity, where Servo refuses to move.
+
+Plan:
+
+1. `palm_detector` also publishes `/palm_point`: palm centre (mean of wrist and the four knuckles) in image
+   coordinates, z = wrist-to-middle-knuckle distance as a stand-in for distance to the camera. Pure function + test.
+2. New package `palm_teleop`: `mapping.py` (pure: point + state → velocity, dead zone, speed limit, stop on fist or no
+   hand, tests) and a node that on start moves the robot to the wave's HOME pose with the trajectory controller,
+   switches to `forward_position_controller`, sets Servo to TWIST, adds the pillar, then streams twists at 50 Hz.
+3. `ur10_sim.launch.py` gets the arguments `launch_servo` and `initial_joint_controller`; a new
+   `palm_teleop_demo.launch.py` starts detector + teleop.
+4. Headless test with a fake `/palm_point` script, logging the tool pose; then live.
+
+Risks: twist frame (tool vs base axes), controller switch in mock hardware, Servo's high output rate (250 Hz) in
+WSL, MJPEG lag making the control feel slow, the pillar stopping Servo too early or not at all.
+
+### 3.5 What happened while building
+
+- The AI built `/palm_point` in the detector, the new package `palm_teleop` (pure mapping function + 6 tests, node,
+  launch file) and `scripts/fake_palm_point.py`; `ur10_sim.launch.py` got a `launch_servo` argument.
+- First headless run: start pose, controller switch and Servo TWIST mode all worked on the first try; the test script
+  crashed because it asked tf for the tool pose before tf had data. Fixed by waiting.
+- Second run: all axes moved as planned (about ±12 cm in 2 s each), the fist stopped the tool (2–7 mm run-on).
+  A log line ("holding still") appeared several times: two timer callbacks ran in parallel; fixed with a mutually
+  exclusive callback group.
+- Pillar test, first try: the tool passed beside the pillar (x = 0.43, pillar starts at 0.49), so it proved nothing.
+  The test was changed to bring the tool level with the pillar first. Then it stopped at y = 0.27 although it was
+  commanded 1.2 m, and the Servo status topic said "Close to a collision, decelerating": the pillar stopped it,
+  not a singularity.
+- All 25 colcon tests pass. Not yet done: the live run with my hand.
