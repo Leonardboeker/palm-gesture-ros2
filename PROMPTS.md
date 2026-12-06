@@ -3,8 +3,7 @@
 > One spoken sentence in, a tested ROS 2 repo and a waving UR10e out, in one evening.
 > The trick is not a magic prompt. It is how the work is set up around the prompts.
 
-Task point 4: *show how we are prompting.* Below: first the method, then the real log it comes from. Prompts are quoted
-as given (spoken German, transcribed and translated), not polished afterwards.
+Task point 4: *show how we are prompting.* Below: first the method, then a playbook distilled from this run, and at the end the raw log with what I actually said.
 
 Setup: Claude Code (Anthropic, Claude Opus 5.5) in the Claude desktop app, Windows 11 + WSL2 Ubuntu 24.04, ROS 2 Jazzy.
 
@@ -20,9 +19,9 @@ Setup: Claude Code (Anthropic, Claude Opus 5.5) in the Claude desktop app, Windo
 | 6 | **Plan with the stronger model, build with the fast one** | For the robot extension: "Make a plan with Fable and then let's execute it." The plan named the risks, and one of them (Fast CDR crash) really happened. | Hard design calls get the big model; the known risk was fixed in one command instead of an hour of debugging. |
 | 7 | **The human stays the judge** | I chose the camera route, approved installs, typed `sudo`, ran the live demo, reviewed the file list, gave the push OK. | The AI does the volume; decisions and anything irreversible stay with me. |
 
-## The chained prompts: six moves that drove this work
+## The playbook: six prompts distilled from this run
 
-These prompts were generated using a personal `/braindump` skill. I spoke the instructions in natural German, and the skill translated each step into structured English prompts with context, explicit "done means", interface contracts, guardrails, and order of work:
+I speak my instructions in loose German; the coordinating AI session turns them into a structured brief (see log, section 2). After this run I condensed what worked into six reusable English prompts, each with context, a "done means", the interface contract, guardrails and the order of work. They are the template for my next task, not quotes from the log below:
 
 **1. The task**
 ```text
