@@ -70,3 +70,31 @@ asked one multiple-choice question:
 - Me: ran the launch file myself with the preview window, tested open palm and fist, recorded the screen. It worked with
   the first thresholds; no code was changed by hand.
 - Me: a first try failed because I typed `ros2` in PowerShell instead of inside WSL; the README now says to enter WSL first.
+
+## 6. Going further: the robot reacts (06.12.2026, later)
+
+My prompts (spoken, German, transcribed and translated):
+
+> "Let's work on it a bit more and show that we can also move the UR10 with it; we did that once in a hardware program."
+
+> "Let's think of a funny action the robot does when we make the signal, and best of all it should drive around an
+> object with MoveIt."
+
+> "Make a plan with Fable and then let's execute it."
+
+What happened:
+
+- The AI searched my files for the earlier hardware program (a UR10e gesture pick-and-place from February 2026). Only
+  its documentation was left, not the source. It also found the IAAC course repo `moveit2-introduction` in my WSL.
+- It handed the planning to a second agent on a stronger model (Claude Fable 5.2), with a written brief: facts about my
+  machine, the existing packages, what to reuse, and that the robot is not available tonight. The plan chose: Jazzy apt
+  binaries (`ros-jazzy-ur`, `ros-jazzy-pymoveit2`) instead of the course repo's Humble driver source; pymoveit2 instead
+  of `moveit_py`; the action "wave back over the wall" (options were a high-five and a bow); hand-calculated joint goals
+  and a pillar position; a busy lock; and a list of risks.
+- I approved the installs and typed the `sudo` commands myself (the AI cannot enter my password).
+- First run failed: MoveIt crashed with a Fast CDR symbol error, one of the risks the plan had named. I upgraded all
+  ROS packages, after that it worked.
+- The AI wrote `palm_ur10` (grip rule with tests, node, two launch files) and ran the full sequence headless with the
+  fake publisher (8/8 steps). The hand-calculated poses worked without tuning.
+- I ran it live in my own terminals (not inside the AI app), first typing the second launch command into the busy
+  terminal by mistake, then in a new window. The robot waved back over the pillar; I recorded the screen.

@@ -1,7 +1,8 @@
 # palm-gesture-ros2
 
-Two small ROS 2 Python packages: a webcam node that detects whether my palm is **open or closed** and publishes it as a
-number, and a second node that listens to that number and acts on it.
+Three small ROS 2 Python packages: a webcam node that detects whether my palm is **open or closed** and publishes it as a
+number, a second node that listens to that number, and a third that makes a **UR10e wave back over a wall**, planned
+with MoveIt 2 around a collision object, when I close my hand.
 
 Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 
@@ -10,7 +11,9 @@ Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
             MediaPipe Hands      0 no hand                      prints changes,
             + finger rule        1 open                         counts "grips"
                                  2 closed                       (open → closed)
-                                 3 unsure
+                                 3 unsure          ──► palm_ur10 ──► MoveIt 2 (OMPL) ──► UR10e
+                                                       grip → "wave     plans around the   (mock hardware
+                                                       over the wall"   "pillar" box       in RViz)
 ```
 
 | File | What it is |
@@ -18,6 +21,10 @@ Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 | `palm_detector/` | package 1: camera → MediaPipe → open/closed → `/palm_state` |
 | `palm_listener/` | package 2: subscribes to `/palm_state`, prints, counts grips |
 | `palm_detector/launch/palm_demo.launch.py` | starts both nodes |
+| `palm_ur10/` | package 3: on a grip, the UR10e swings over a pillar, waves twice, returns (pymoveit2) |
+| `palm_ur10/launch/ur10_sim.launch.py` | UR10e with mock hardware + MoveIt 2 + RViz (or the real robot) |
+| `palm_ur10/launch/palm_ur10_demo.launch.py` | detector + listener + palm_ur10 |
+| `scripts/webcam_mjpeg_server.py` | runs on Windows: webcam as MJPEG stream for WSL2 |
 | `scripts/fake_palm_pub.py` | publishes a fixed sequence, to test the listener without a camera |
 | [`SENSING.md`](SENSING.md) | task point 5: what I want to sense for my thesis, and where I need a point cloud |
 | [`PROMPTS.md`](PROMPTS.md) | task point 4: how this repo was made with an AI assistant, real prompts |
@@ -88,6 +95,50 @@ ros2 run palm_listener palm_listener_node
 python3 ~/palm_ws/src/palm-gesture-ros2/scripts/fake_palm_pub.py
 ```
 
+## Robot demo: the UR10e waves back (simulation)
+
+When I close my open hand, the UR10e swings from the left of a virtual pillar (12 × 12 cm, 1 m high) to its right side,
+waves twice with its forearm and swings back. The pillar is a MoveIt collision object, so OMPL has to plan around it;
+a straight sweep would hit it. Grips during a motion are ignored (busy lock). Speed is scaled to 20 %.
+
+Install (Jazzy binaries; afterwards all ROS packages had to be upgraded to the same build, see Gotchas):
+
+```bash
+sudo apt install ros-jazzy-ur ros-jazzy-pymoveit2
+sudo apt install --only-upgrade 'ros-jazzy-*'
+```
+
+Run, three windows:
+
+```bash
+# Windows PowerShell: the camera
+python scripts\webcam_mjpeg_server.py 0 8090
+# WSL 1: robot + MoveIt + RViz
+ros2 daemon start && ros2 launch palm_ur10 ur10_sim.launch.py
+# WSL 2: hand -> robot
+ros2 launch palm_ur10 palm_ur10_demo.launch.py show_window:=true source:=http://127.0.0.1:8090/stream.mjpg
+```
+
+How it works:
+
+- `grip.py`: a state counts after 3 equal messages in a row; a grip is a stable OPEN followed by a stable CLOSED
+  (6 unit tests).
+- `palm_ur10_node.py`: pymoveit2 (`MoveIt2`, UR preset), pipeline `ompl`, 8 joint-space goals
+  (home → over the wall → wave × 4 → back over → home). The collision box is re-sent every 2 s because the
+  `collision_object` topic is volatile.
+- Joint goals and pillar position are parameters (`pillar_size`, `pillar_position`, `velocity_scaling`).
+
+### Real robot (not tested yet)
+
+```bash
+ros2 launch palm_ur10 ur10_sim.launch.py use_mock_hardware:=false robot_ip:=<robot ip>
+ros2 launch palm_ur10 palm_ur10_demo.launch.py velocity_scaling:=0.1 source:=...
+```
+
+Needs the External Control URCap on the pendant pointing at the laptop, and inbound firewall rules for ports
+50001–50004. Before any real run: add the table and floor as collision objects, check the wave height (about 1.5 m above
+the base) and the ±75° swing against the real cell, keep the pendant speed slider low and a hand on the e-stop.
+
 ## Camera in WSL2
 
 WSL2 does not see USB webcams by default. Two ways:
@@ -100,7 +151,15 @@ WSL2 does not see USB webcams by default. Two ways:
    The server binds to 127.0.0.1 only; WSL reaches it through mirrored networking (`networkingMode=mirrored` in
    `.wslconfig`). With the default NAT networking use the Windows host IP instead and bind to it.
 
-## WSL gotcha: nodes that don't find each other
+## Gotchas
+
+**Mixed ROS builds.** After installing the UR packages, `move_group` and `ros2_control_node` crashed at start with
+`symbol lookup error ... eprosima::fastcdr::Cdr::serialize`: the new packages were built against a newer Fast CDR than
+the installed one. `sudo apt install --only-upgrade 'ros-jazzy-*'` fixed it.
+
+**`ros2` in PowerShell.** `ros2` only exists inside WSL: type `wsl` first.
+
+### Nodes that don't find each other
 
 On my machine (WSL2, mirrored networking, Fast DDS), two nodes started with `ros2 run` did **not** see each other unless the
 ROS 2 daemon was running. Tested with the stock `demo_nodes_py` talker/listener: 0 messages without the daemon, all messages
@@ -132,6 +191,21 @@ Recorded on 06.12.2026 (WSL2, Jazzy), without a camera:
 **Live test, 06.12.2026:** laptop webcam streamed from Windows (`scripts/webcam_mjpeg_server.py`) into the detector in WSL;
 open palm and fist were recognised and the listener counted the grips (screen recording by me). The thresholds
 (1.1 ×, 3 of 4 fingers) worked without tuning; they are not measured on other hands or lighting.
+
+**Robot test, 06.12.2026 (simulation, mock hardware):** first without camera (fake publisher), log:
+
+```
+[palm_ur10]: GRIP -> wave over the wall
+[palm_ur10]: step 1/8 ok: home
+[palm_ur10]: step 2/8 ok: over the wall
+[palm_ur10]: step 3/8 ok: wave   ... step 6/8 ok: wave
+[palm_ur10]: step 7/8 ok: back over
+[palm_ur10]: step 8/8 ok: home
+[palm_ur10]: grip ignored, robot busy
+```
+
+Then live with my hand: the robot waved back over the pillar in RViz (screen recording by me).
+Not run on the real UR10e.
 
 ## License
 
