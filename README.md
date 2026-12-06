@@ -26,6 +26,9 @@ Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 | <img src="docs/demo_hand.gif" alt="Webcam detects open palm and fist" width="320"> | <img src="docs/demo_ur10.gif" alt="UR10e in RViz swings over a pillar and waves" width="480"> |
 | MediaPipe landmarks → finger rule → `OPEN` / `CLOSED` | MoveIt 2 (OMPL) plans around the green pillar; mock hardware in RViz, 1.5× speed |
 
+| **Fingers → UR10e axis, live (MoveIt Servo)** | |
+| <img src="docs/demo_teleop.gif" alt="Two fingers move the UR10e along X, one finger resets, three fingers move it along Y" width="480"> | 1 finger = reset · 2 / 3 / 4 fingers = X / Y / Z · hand up/down from the yellow anchor line sets the speed; 1.5× speed |
+
 Real screen recordings from my laptop, face pixelated. The robot is simulated; it has not run on the real UR10e yet.
 
 ## Quick start
@@ -235,6 +238,9 @@ How it works:
   `forward_position_controller` (the controller Servo writes to), sets Servo to TWIST mode, adds the pillar, then
   publishes `TwistStamped` in `base_link` at 50 Hz. Reset switches back to the trajectory controller, drives to the
 start pose and switches again. While teleop runs, the wave package cannot run.
+
+**Live, 07.12.2026:** steered with my hand through all three axes and reset, recorded (GIF above, 30 s of the
+109 s recording).
 
 ## Camera in WSL2
 

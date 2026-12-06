@@ -6,6 +6,7 @@ ffmpeg turns them into GIFs (see README, "Demo media").
 
     python3 make_demo_clips.py hand  <hand_recording.mp4>  out_hand.mp4
     python3 make_demo_clips.py robot <robot_recording.mp4> out_robot.mp4 [start_s] [end_s]
+    python3 make_demo_clips.py teleop <teleop_recording.mp4> out_teleop.mp4 [start_s] [end_s]
 
 Crop boxes are for my screen recordings (x0, y0, x1, y1 in pixels).
 shortcut: fixed crop boxes for these two recordings; pass new ones for other layouts.
@@ -19,6 +20,16 @@ import numpy as np
 HAND_CAM = (18, 138, 1126, 1095)        # camera image in the 1126x1186 recording
 ROBOT_RVIZ = (300, 260, 1580, 1460)     # robot area of RViz in the 3818x2290 recording
 ROBOT_CAM = (2432, 212, 3712, 1172)     # camera image in the same recording
+TELEOP_RVIZ = (500, 440, 1500, 1440)    # robot area in the 3802x2240 teleop recording
+TELEOP_CAM = (2216, 116, 3496, 1070)    # camera image in the same recording
+CAPTIONS = {
+    'robot': ['webcam -> /palm_state', 'open palm, then fist', '= GRIP',
+              'palm_ur10 -> MoveIt 2', 'plans around the pillar',
+              'UR10e waves back'],
+    'teleop': ['webcam -> /palm_fingers', '1 finger  = reset',
+               '2 / 3 / 4 = X / Y / Z', 'fist      = hold',
+               'hand up/down from anchor', '-> MoveIt Servo'],
+}
 
 detector = mp.solutions.face_detection.FaceDetection(
     model_selection=0, min_detection_confidence=0.4)
@@ -74,19 +85,17 @@ def main():
         if mode == 'hand':
             img = pixelate_face(crop(frame, HAND_CAM).copy())
         else:
-            rviz = cv2.resize(crop(frame, ROBOT_RVIZ), (768, 720))
-            cam = pixelate_face(crop(frame, ROBOT_CAM).copy())
+            box_rviz, box_cam = ((ROBOT_RVIZ, ROBOT_CAM) if mode == 'robot'
+                                 else (TELEOP_RVIZ, TELEOP_CAM))
+            rviz = cv2.resize(crop(frame, box_rviz), (768, 720))
+            cam = pixelate_face(crop(frame, box_cam).copy())
             cam = cv2.resize(cam, (336, 252))
             # Side panel in the RViz background colour: camera + captions.
             panel = np.full((720, 368, 3), rviz[5, 5], np.uint8)
             panel[60:312, 16:352] = cam
             font = cv2.FONT_HERSHEY_SIMPLEX
-            for y, text in [(40, 'webcam -> /palm_state'),
-                            (350, 'open palm, then fist'),
-                            (380, '= GRIP'),
-                            (440, 'palm_ur10 -> MoveIt 2'),
-                            (470, 'plans around the pillar'),
-                            (500, 'UR10e waves back')]:
+            lines = CAPTIONS[mode]
+            for y, text in zip([40, 350, 380, 410, 470, 500], lines):
                 cv2.putText(panel, text, (16, y), font, 0.7,
                             (235, 235, 235), 1, cv2.LINE_AA)
             img = cv2.hconcat([rviz, panel])

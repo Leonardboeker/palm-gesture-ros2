@@ -353,4 +353,11 @@ The questions, and my answers:
 - Headless run worked on the first try: each finger count moved only its axis (about 10.5 cm in 2 s), the hand at its
   anchor stood still, the fist held, one finger drove back to the exact start position. Small run-on of 7–12 mm when
   switching gestures, from the 4-frame filter.
-- One lint error (a line too long), fixed. All colcon tests pass. Next: my live run.
+- One lint error (a line too long), fixed. All colcon tests pass.
+
+### 3.9 Live result
+
+I ran the three windows again from scratch. My words: "funktioniert, video ist aufgenommen" (works, video recorded).
+The AI cut the recording into `docs/demo_teleop.gif` with the same script as before (new `teleop` mode in
+`scripts/make_demo_clips.py`, face pixelated) and checked the frames: two fingers moved the arm along X, one finger
+sent it back to the start pose, three fingers switched to Y. Not covered by the GIF: the pillar stop with a real hand.
