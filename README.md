@@ -1,20 +1,64 @@
-# palm-gesture-ros2
+<p align="center">
+  <img src="docs/banner.png" alt="palm-gesture-ros2: open your hand, make a fist, and a UR10e waves back" width="100%">
+</p>
 
-Three small ROS 2 Python packages: a webcam node that detects whether my palm is **open or closed** and publishes it as a
-number, a second node that listens to that number, and a third that makes a **UR10e wave back over a wall**, planned
-with MoveIt 2 around a collision object, when I close my hand.
+<p align="center">
+  <img alt="ROS 2 Jazzy" src="https://img.shields.io/badge/ROS%202-Jazzy-22314E?logo=ros&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+  <img alt="MediaPipe" src="https://img.shields.io/badge/MediaPipe-Hands-0097A7">
+  <img alt="MoveIt 2" src="https://img.shields.io/badge/MoveIt%202-OMPL-F28C14">
+  <img alt="UR10e" src="https://img.shields.io/badge/Robot-UR10e%20(sim)-F28C14">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-colcon%20test%20passing-2EA043">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
+</p>
+
+Three small ROS 2 Python packages. A webcam node detects whether my palm is **open or closed** and publishes it as a
+number; a second node listens to it; a third makes a **UR10e wave back over a wall** when I close my hand, planned with
+MoveIt 2 around a collision object.
 
 Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 
+## Demo
+
+| Hand → `/palm_state` | Grip → UR10e waves back over the pillar |
+|:---:|:---:|
+| <img src="docs/demo_hand.gif" alt="Webcam detects open palm and fist" width="320"> | <img src="docs/demo_ur10.gif" alt="UR10e in RViz swings over a pillar and waves" width="480"> |
+| MediaPipe landmarks → finger rule → `OPEN` / `CLOSED` | MoveIt 2 (OMPL) plans around the green pillar; mock hardware in RViz, 1.5× speed |
+
+Real screen recordings from my laptop, face pixelated. The robot is simulated; it has not run on the real UR10e yet.
+
+## Quick start
+
+```bash
+# WSL2 Ubuntu 24.04, ROS 2 Jazzy (see Install below)
+cd ~/palm_ws && colcon build --symlink-install && source install/setup.bash && ros2 daemon start
+
+ros2 launch palm_ur10 ur10_sim.launch.py                       # window 1: UR10e + MoveIt + RViz
+ros2 launch palm_ur10 palm_ur10_demo.launch.py show_window:=true     source:=http://127.0.0.1:8090/stream.mjpg                  # window 2: hand -> robot
 ```
- webcam ──► palm_detector ──► /palm_state (std_msgs/Int32) ──► palm_listener
-            MediaPipe Hands      0 no hand                      prints changes,
-            + finger rule        1 open                         counts "grips"
-                                 2 closed                       (open → closed)
-                                 3 unsure          ──► palm_ur10 ──► MoveIt 2 (OMPL) ──► UR10e
-                                                       grip → "wave     plans around the   (mock hardware
-                                                       over the wall"   "pillar" box       in RViz)
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    cam["Webcam<br/>(Windows, MJPEG)"] --> det["palm_detector<br/>MediaPipe Hands"]
+    det -- "/palm_state<br/>std_msgs/Int32<br/>0 none · 1 open · 2 closed · 3 unsure" --> lis["palm_listener<br/>prints, counts grips"]
+    det -- "/palm_state" --> ur["palm_ur10<br/>grip → wave sequence"]
+    ur -- "pymoveit2" --> mg["MoveIt 2 move_group<br/>OMPL + collision box"]
+    mg -- "FollowJointTrajectory" --> robot["UR10e<br/>mock hardware / real robot"]
 ```
+
+## The task, point by point
+
+| # | Task | Where |
+|---|---|---|
+| 1 | ROS 2 intermediate tutorials | the concepts are used here: packages, nodes, topics, parameters, launch files, actions (MoveIt), colcon tests |
+| 2 | Own package: webcam palm open/closed → a value | [`palm_detector/`](palm_detector/) |
+| 3 | Second package that reads it | [`palm_listener/`](palm_listener/) (and, as an extra, [`palm_ur10/`](palm_ur10/)) |
+| 4 | Public repo, show how we prompt | this repo + [`PROMPTS.md`](PROMPTS.md) |
+| 5 | What I want to sense, and why a point cloud | [`SENSING.md`](SENSING.md) |
+
+## Files
 
 | File | What it is |
 |---|---|
@@ -25,6 +69,8 @@ Course task for *Advanced Technology* (MRAC, IAAC Barcelona, December 2026).
 | `palm_ur10/launch/ur10_sim.launch.py` | UR10e with mock hardware + MoveIt 2 + RViz (or the real robot) |
 | `palm_ur10/launch/palm_ur10_demo.launch.py` | detector + listener + palm_ur10 |
 | `scripts/webcam_mjpeg_server.py` | runs on Windows: webcam as MJPEG stream for WSL2 |
+| `scripts/make_demo_clips.py` | cuts the screen recordings into the demo clips, pixelates the face (MediaPipe) |
+| `docs/` | banner and demo GIFs |
 | `scripts/fake_palm_pub.py` | publishes a fixed sequence, to test the listener without a camera |
 | [`SENSING.md`](SENSING.md) | task point 5: what I want to sense for my thesis, and where I need a point cloud |
 | [`PROMPTS.md`](PROMPTS.md) | task point 4: how this repo was made with an AI assistant, real prompts |
